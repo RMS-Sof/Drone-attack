@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Drone Strike</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@400;600;700&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #020510;
+    font-family: 'Rajdhani', sans-serif;
+    overflow: hidden;
+    user-select: none;
+    cursor: crosshair;
+  }
+
+  #gameCanvas {
+    display: block;
+    position: absolute;
+    top: 0; left: 0;
+  }
+
+  #ui {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    padding: 16px 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  .hud-box {
+    background: rgba(0,255,200,0.05);
+    border: 1px solid rgba(0,255,200,0.3);
+    border-radius: 8px;
+    padding: 10px 18px;
+    backdrop-filter: blur(4px);
+  }
+
+  .hud-label {
+    font-family: 'Orbitron', monospace;
+    font-size: 10px;
+    color: rgba(0,255,200,0.6);
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+
+  .hud-value {
+    font-family: 'Orbitron', monospace;
+    font-size: 22px;
+    font-weight: 900;
+    color: #00ffc8;
+    text-shadow: 0 0 10px #00ffc8, 0 0 30px rgba(0,255,200,0.4);
+  }
+
+  #energyBar { width: 200px; }
+
+  .energy-track {
+    height: 8px;
+    background: rgba(255,255,255,0.1);
+    border-radius: 4px;
+    overflow: hidden;
+    margin-top: 6px;
+  }
+
+  #energyFill {
+    height: 100%;
+    width: 100%;
+    background: linear-gradient(90deg, #ff0080, #ff6600, #ffdd00, #00ffc8);
+    border-radius: 4px;
+    transition: width 0.3s ease, background 0.3s ease;
+  }
+
+  #droneHits { display: flex; gap: 6px; margin-top: 6px; }
+
+  .hit-pip {
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    border: 2px solid rgba(255,50,100,0.5);
+    background: transparent;
+    transition: all 0.3s ease;
+  }
+
+  .hit-pip.filled {
+    background: #ff3264;
+    border-color: #ff3264;
+    box-shadow: 0 0 8px #ff3264;
+  }
+
+  #overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 20;
+    background: rgba(2,5,16,0.85);
+    backdrop-filter: blur(8px);
+  }
+
+  #overlay h1 {
+    font-family: 'Orbitron', monospace;
+    font-size: clamp(28px, 5vw, 56px);
+    font-weight: 900;
+    color: #fff;
+    letter-spacing: 4px;
+    text-shadow: 0 0 20px #00ffc8, 0 0 60px rgba(0,255,200,0.3);
+    margin-bottom: 8px;
+  }
+
+  #overlay .subtitle {
+    font-size: 14px;
+    color: rgba(0,255,200,0.7);
+    letter-spacing: 6px;
+    text-transform: uppercase;
+    margin-bottom: 48px;
+  }
+
+  #overlay .stat-row {
+    display: flex;
+    gap: 48px;
+    margin-bottom: 48px;
+  }
+
+  .stat-block { text-align: center; }
+
+  .stat-num {
+    font-family: 'Orbitron', monospace;
+    font-size: 40px;
+    font-weight: 900;
+    background: linear-gradient(135deg, #ff0080, #ff6600, #ffdd00, #00ffc8);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .stat-lbl {
+    font-size: 11px;
+    color: rgba(255,255,255,0.4);
+    letter-spacing: 3px;
+    text-transform: uppercase;
+  }
+
+  #startBtn {
+    font-family: 'Orbitron', monospace;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    color: #020510;
+    background: linear-gradient(135deg, #00ffc8, #00aaff);
+    border: none;
+    padding: 16px 48px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    box-shadow: 0 0 30px rgba(0,255,200,0.4);
+  }
+
+  #startBtn:hover { transform: scale(1.05); box-shadow: 0 0 50px rgba(0,255,200,0.7); }
+  #startBtn:active { transform: scale(0.98); }
+
+  .wave-badge { display: flex; align-items: center; gap: 8px; }
+
+  .pulse-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #ff3264;
+    box-shadow: 0 0 6px #ff3264;
+    animation: pulse 1s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%,100% { opacity:1; transform: scale(1); }
+    50% { opacity:0.4; transform: scale(0.7); }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="ui">
+  <div class="hud-box">
+    <div class="hud-label">Score</div>
+    <div class="hud-value" id="scoreVal">000000</div>
+  </div>
+  <div class="hud-box">
+    <div class="hud-label wave-badge">
+      <span class="pulse-dot" id="livePulse" style="display:none"></span>
+      <span>Wave</span>
+    </div>
+    <div class="hud-value" id="waveVal">01</div>
+  </div>
+  <div class="hud-box" id="energyBar">
+    <div class="hud-label">Shield Energy</div>
+    <div class="energy-track"><div id="energyFill"></div></div>
+  </div>
+  <div class="hud-box">
+    <div class="hud-label">Hits Taken</div>
+    <div id="droneHits"></div>
+  </div>
+</div>
+
+<div id="overlay">
+  <h1 id="overlayTitle">DRONE STRIKE</h1>
+  <div class="subtitle" id="overlaySubtitle">Designed by Prof. Rahul M. Samant | HOD-IT, NBNSTIC <br>              Defend Your Base</div>
+  <div class="stat-row" id="statRow" style="display:none">
+    <div class="stat-block"><div class="stat-num" id="finalScore">0</div><div class="stat-lbl">Score</div></div>
+    <div class="stat-block"><div class="stat-num" id="finalWave">1</div><div class="stat-lbl">Wave</div></div>
+    <div class="stat-block"><div class="stat-num" id="finalKills">0</div><div class="stat-lbl">Kills</div></div>
+  </div>
+  <button id="startBtn">LAUNCH DEFENSE</button>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+resize();
+window.addEventListener('resize', resize);
+
+let state = 'menu';
+let score = 0, wave = 1, hits = 0, kills = 0;
+const MAX_HITS = 5;
+let energy = 100;
+let drones = [], missiles = [], explosions = [], particles = [], stars = [];
+let mouseX = W/2, mouseY = H/2;
+let lastShot = 0, shotCooldown = 180;
+let waveTimer = 0, droneSpawnTimer = 0;
+let baseFlash = 0;
+
+function initStars() {
+  stars = [];
+  for (let i = 0; i < 180; i++) {
+    stars.push({ x: Math.random()*W, y: Math.random()*H, r: Math.random()*1.5+0.3,
+      alpha: Math.random()*0.7+0.3, twinkle: Math.random()*Math.PI*2, speed: Math.random()*0.02+0.005 });
+  }
+}
+
+canvas.addEventListener('mousemove', e => {
+  const r = canvas.getBoundingClientRect();
+  mouseX = e.clientX - r.left; mouseY = e.clientY - r.top;
+});
+
+canvas.addEventListener('click', e => {
+  if (state !== 'playing') return;
+  const now = Date.now();
+  if (now - lastShot < shotCooldown) return;
+  lastShot = now;
+  const r = canvas.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  const baseX = W/2, baseY = H - 80;
+  const dx = mx - baseX, dy = my - baseY;
+  const len = Math.sqrt(dx*dx + dy*dy);
+  missiles.push({ x: baseX, y: baseY, vx: dx/len*12, vy: dy/len*12, trail: [], life: 120 });
+});
+
+document.getElementById('startBtn').addEventListener('click', startGame);
+
+function startGame() {
+  state = 'playing';
+  score = 0; wave = 1; hits = 0; kills = 0; energy = 100;
+  drones = []; missiles = []; explosions = []; particles = [];
+  waveTimer = 0; droneSpawnTimer = 0; baseFlash = 0;
+  document.getElementById('overlay').style.display = 'none';
+  document.getElementById('livePulse').style.display = 'inline-block';
+  updateHUD(); initStars();
+}
+
+function spawnDrone() {
+  const side = Math.random() < 0.5 ? -1 : 1;
+  const startX = side === -1 ? -40 : W + 40;
+  const startY = Math.random() * H * 0.55 + 40;
+  const baseX = W/2, baseY = H - 80;
+  const spd = 0.8 + wave * 0.18 + Math.random() * 0.5;
+  const dx = baseX - startX + (Math.random()-0.5)*120;
+  const dy = baseY - startY + (Math.random()-0.5)*60;
+  const len = Math.sqrt(dx*dx + dy*dy);
+  drones.push({ x: startX, y: startY, vx: dx/len*spd, vy: dy/len*spd,
+    hp: 1, size: 18+Math.random()*8, color: droneColor(),
+    wobble: Math.random()*Math.PI*2, wobbleSpeed: Math.random()*0.06+0.03,
+    trail: [], propAngle: 0 });
+}
+
+function droneColor() {
+  const cols = ['#ff0080','#ff6600','#ffdd00','#c800ff','#ff3264','#00aaff'];
+  return cols[Math.floor(Math.random()*cols.length)];
+}
+
+function spawnExplosion(x, y, color, size=1) {
+  const count = Math.floor(16 + size * 12);
+  for (let i = 0; i < count; i++) {
+    const angle = (i/count)*Math.PI*2 + Math.random()*0.3;
+    const spd = (Math.random()*4+1.5)*size;
+    particles.push({ x, y, vx: Math.cos(angle)*spd, vy: Math.sin(angle)*spd,
+      life: 1, decay: Math.random()*0.025+0.015, r: Math.random()*4+2, color, glow: true });
+  }
+  explosions.push({ x, y, r: 4, maxR: 40*size, color, life: 1, decay: 0.04 });
+}
+
+function updateHUD() {
+  document.getElementById('scoreVal').textContent = String(score).padStart(6,'0');
+  document.getElementById('waveVal').textContent = String(wave).padStart(2,'0');
+  const pct = Math.max(0, energy/100);
+  document.getElementById('energyFill').style.width = (pct*100)+'%';
+  document.getElementById('energyFill').style.background = pct > 0.6 ? '#00ffc8' : pct > 0.3 ? '#ffdd00' : '#ff3264';
+  const hitDiv = document.getElementById('droneHits');
+  hitDiv.innerHTML = '';
+  for(let i=0;i<MAX_HITS;i++){
+    const pip = document.createElement('div');
+    pip.className = 'hit-pip' + (i < hits ? ' filled' : '');
+    hitDiv.appendChild(pip);
+  }
+}
+
+function drawBackground() {
+  const grd = ctx.createRadialGradient(W/2,H,0,W/2,H/2,Math.max(W,H));
+  grd.addColorStop(0,'#030820'); grd.addColorStop(1,'#010208');
+  ctx.fillStyle = grd; ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle = 'rgba(0,255,200,0.04)'; ctx.lineWidth = 1;
+  for(let x=0;x<W;x+=60){ ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke(); }
+  for(let y=0;y<H;y+=60){ ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke(); }
+  stars.forEach(s => {
+    s.twinkle += s.speed;
+    ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,Math.PI*2);
+    ctx.fillStyle = `rgba(255,255,255,${s.alpha*(0.6+0.4*Math.sin(s.twinkle))})`; ctx.fill();
+  });
+  const hgrd = ctx.createLinearGradient(0,H-200,0,H);
+  hgrd.addColorStop(0,'rgba(0,255,200,0)'); hgrd.addColorStop(1,'rgba(0,255,200,0.07)');
+  ctx.fillStyle = hgrd; ctx.fillRect(0,H-200,W,200);
+}
+
+function drawBase() {
+  const bx = W/2, by = H - 80;
+  if (baseFlash > 0) {
+    ctx.save(); ctx.globalAlpha = baseFlash * 0.4;
+    ctx.fillStyle = '#ff3264'; ctx.fillRect(0,0,W,H);
+    ctx.restore(); baseFlash -= 0.05;
+  }
+  const lgrd = ctx.createRadialGradient(bx,by,0,bx,by,90);
+  lgrd.addColorStop(0,'rgba(0,255,200,0.15)'); lgrd.addColorStop(1,'rgba(0,255,200,0)');
+  ctx.fillStyle = lgrd; ctx.fillRect(bx-90,by-90,180,180);
+  ctx.fillStyle='#0a1628'; ctx.strokeStyle='#00ffc8'; ctx.lineWidth=2;
+  roundRect(bx-55,by+10,110,22,4); ctx.fill(); ctx.stroke();
+  ctx.fillStyle='#0d1f3a'; ctx.strokeStyle='#00aaff'; ctx.lineWidth=1.5;
+  roundRect(bx-18,by-14,36,30,4); ctx.fill(); ctx.stroke();
+  const angle = Math.atan2(mouseY-by, mouseX-bx);
+  ctx.save(); ctx.translate(bx,by); ctx.rotate(angle);
+  ctx.fillStyle='#00ffc8'; ctx.shadowColor='#00ffc8'; ctx.shadowBlur=12;
+  roundRect(0,-5,34,10,3); ctx.fill(); ctx.shadowBlur=0; ctx.restore();
+  ctx.save(); ctx.translate(bx-45,by+14);
+  ctx.strokeStyle='rgba(0,255,200,0.6)'; ctx.lineWidth=1.5;
+  const ra = Date.now()/2000;
+  for(let i=0;i<3;i++){
+    const a=ra+i*Math.PI*2/3;
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.arc(0,0,16,a,a+0.6); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawDrone(d) {
+  d.propAngle += 0.3; d.wobble += d.wobbleSpeed;
+  d.trail.push({x:d.x,y:d.y});
+  if(d.trail.length>14) d.trail.shift();
+  for(let i=0;i<d.trail.length-1;i++){
+    const t=d.trail[i]; const a=(i/d.trail.length)*0.3;
+    ctx.beginPath(); ctx.moveTo(t.x,t.y);
+    if(d.trail[i+1]) ctx.lineTo(d.trail[i+1].x,d.trail[i+1].y);
+    ctx.strokeStyle=`rgba(255,255,255,${a*0.5})`; ctx.lineWidth=2; ctx.stroke();
+  }
+  ctx.save(); ctx.translate(d.x, d.y+Math.sin(d.wobble)*2);
+  ctx.shadowColor=d.color; ctx.shadowBlur=18;
+  ctx.fillStyle=d.color; ctx.beginPath();
+  ctx.ellipse(0,0,d.size*0.45,d.size*0.22,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,0.2)'; ctx.beginPath();
+  ctx.ellipse(0,-3,d.size*0.15,d.size*0.12,0,0,Math.PI*2); ctx.fill();
+  for(let i=0;i<4;i++){
+    const a=(i/4)*Math.PI*2;
+    const ax=Math.cos(a)*d.size*0.55, ay=Math.sin(a)*d.size*0.55;
+    ctx.strokeStyle='rgba(255,255,255,0.4)'; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(ax,ay); ctx.stroke();
+    ctx.save(); ctx.translate(ax,ay); ctx.rotate(d.propAngle*(i%2===0?1:-1));
+    ctx.strokeStyle=d.color; ctx.lineWidth=2; ctx.shadowBlur=6;
+    for(let j=0;j<2;j++){
+      const pa=j*Math.PI;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(pa)*d.size*0.18,Math.sin(pa)*d.size*0.18);
+      ctx.lineTo(Math.cos(pa+Math.PI)*d.size*0.18,Math.sin(pa+Math.PI)*d.size*0.18);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.shadowBlur=0; ctx.restore();
+}
+
+function drawMissile(m) {
+  m.trail.push({x:m.x,y:m.y});
+  if(m.trail.length>18) m.trail.shift();
+  for(let i=0;i<m.trail.length-1;i++){
+    const a=(i/m.trail.length)*0.8;
+    const t=m.trail[i],t2=m.trail[i+1];
+    ctx.beginPath(); ctx.moveTo(t.x,t.y); ctx.lineTo(t2.x,t2.y);
+    ctx.strokeStyle=`rgba(255,200,50,${a*0.6})`; ctx.lineWidth=3*(i/m.trail.length); ctx.stroke();
+  }
+  const angle=Math.atan2(m.vy,m.vx);
+  ctx.save(); ctx.translate(m.x,m.y); ctx.rotate(angle);
+  ctx.fillStyle='#ffdd00'; ctx.shadowColor='#ff6600'; ctx.shadowBlur=14;
+  ctx.beginPath(); ctx.moveTo(10,0); ctx.lineTo(-4,4); ctx.lineTo(-4,-4);
+  ctx.closePath(); ctx.fill(); ctx.restore();
+}
+
+function drawExplosion(e) {
+  const r=e.r+(e.maxR-e.r)*(1-e.life);
+  ctx.save();
+  const grd=ctx.createRadialGradient(e.x,e.y,0,e.x,e.y,r);
+  grd.addColorStop(0,`rgba(255,255,255,${e.life*0.9})`);
+  grd.addColorStop(0.3,`${e.color}${Math.floor(e.life*255).toString(16).padStart(2,'0')}`);
+  grd.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=grd; ctx.beginPath(); ctx.arc(e.x,e.y,r,0,Math.PI*2); ctx.fill(); ctx.restore();
+}
+
+function roundRect(x,y,w,h,r) {
+  ctx.beginPath(); ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y);
+  ctx.quadraticCurveTo(x+w,y,x+w,y+r); ctx.lineTo(x+w,y+h-r);
+  ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h); ctx.lineTo(x+r,y+h);
+  ctx.quadraticCurveTo(x,y+h,x,y+h-r); ctx.lineTo(x,y+r);
+  ctx.quadraticCurveTo(x,y,x+r,y); ctx.closePath();
+}
+
+function drawAimReticle() {
+  const t=Date.now()/600;
+  ctx.save(); ctx.translate(mouseX,mouseY);
+  ctx.strokeStyle='rgba(0,255,200,0.7)'; ctx.lineWidth=1.5;
+  ctx.shadowColor='#00ffc8'; ctx.shadowBlur=8;
+  ctx.beginPath(); ctx.arc(0,0,20,0,Math.PI*2); ctx.stroke();
+  ctx.save(); ctx.rotate(t);
+  for(let i=0;i<4;i++){
+    const a=(i/4)*Math.PI*2;
+    ctx.beginPath(); ctx.arc(0,0,14,a,a+0.4); ctx.stroke();
+  }
+  ctx.restore();
+  ctx.strokeStyle='rgba(0,255,200,0.5)'; ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(-26,0);ctx.lineTo(-8,0);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(8,0);ctx.lineTo(26,0);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(0,-26);ctx.lineTo(0,-8);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(0,8);ctx.lineTo(0,26);ctx.stroke();
+  ctx.shadowBlur=0; ctx.restore();
+}
+
+function drawScanLine() {
+  const y=(Date.now()/20)%H;
+  const grd=ctx.createLinearGradient(0,y-3,0,y+3);
+  grd.addColorStop(0,'rgba(0,255,200,0)');
+  grd.addColorStop(0.5,'rgba(0,255,200,0.03)');
+  grd.addColorStop(1,'rgba(0,255,200,0)');
+  ctx.fillStyle=grd; ctx.fillRect(0,y-3,W,6);
+}
+
+let frame = 0;
+function gameLoop() {
+  ctx.clearRect(0,0,W,H);
+  drawBackground(); drawScanLine();
+  if (state === 'playing') {
+    frame++; waveTimer++;
+    const spawnInterval=Math.max(40,120-wave*12);
+    if(++droneSpawnTimer>=spawnInterval){
+      droneSpawnTimer=0;
+      const count=Math.min(2,Math.floor(wave/3)+1);
+      for(let i=0;i<count;i++) spawnDrone();
+    }
+    if(waveTimer>600+wave*120){ wave++; waveTimer=0; }
+    const baseX=W/2, baseY=H-80;
+    for(let i=drones.length-1;i>=0;i--){
+      const d=drones[i]; d.x+=d.vx; d.y+=d.vy;
+      const dx=d.x-baseX, dy=d.y-baseY;
+      if(Math.sqrt(dx*dx+dy*dy)<50){
+        spawnExplosion(d.x,d.y,d.color,0.7); drones.splice(i,1);
+        hits++; energy=Math.max(0,energy-(100/MAX_HITS)); baseFlash=1; updateHUD();
+        if(hits>=MAX_HITS){ gameOver(); return; }
+        continue;
+      }
+      if(d.x<-100||d.x>W+100||d.y>H+100){ drones.splice(i,1); continue; }
+    }
+    for(let i=missiles.length-1;i>=0;i--){
+      const m=missiles[i]; m.x+=m.vx; m.y+=m.vy; m.life--;
+      if(m.life<=0||m.x<-20||m.x>W+20||m.y<-20||m.y>H+20){ missiles.splice(i,1); continue; }
+      for(let j=drones.length-1;j>=0;j--){
+        const d=drones[j]; const dx=m.x-d.x, dy=m.y-d.y;
+        if(Math.sqrt(dx*dx+dy*dy)<d.size*0.8){
+          spawnExplosion(d.x,d.y,d.color,1.2);
+          drones.splice(j,1); missiles.splice(i,1);
+          score+=100+wave*10; kills++; updateHUD(); break;
+        }
+      }
+    }
+    for(let i=explosions.length-1;i>=0;i--){
+      explosions[i].life-=explosions[i].decay;
+      if(explosions[i].life<=0) explosions.splice(i,1);
+    }
+    for(let i=particles.length-1;i>=0;i--){
+      const p=particles[i]; p.x+=p.vx; p.y+=p.vy;
+      p.vx*=0.93; p.vy*=0.93; p.vy+=0.1; p.life-=p.decay;
+      if(p.life<=0){ particles.splice(i,1); continue; }
+    }
+    explosions.forEach(drawExplosion);
+    particles.forEach(p=>{
+      ctx.save(); ctx.globalAlpha=p.life; ctx.fillStyle=p.color;
+      if(p.glow){ctx.shadowColor=p.color;ctx.shadowBlur=8;}
+      ctx.beginPath(); ctx.arc(p.x,p.y,p.r*p.life,0,Math.PI*2); ctx.fill(); ctx.restore();
+    });
+    drones.forEach(drawDrone); missiles.forEach(drawMissile);
+    drawBase(); drawAimReticle();
+  }
+  requestAnimationFrame(gameLoop);
+}
+
+function gameOver() {
+  state='gameover';
+  document.getElementById('finalScore').textContent=score;
+  document.getElementById('finalWave').textContent=wave;
+  document.getElementById('finalKills').textContent=kills;
+  document.getElementById('overlayTitle').textContent='BASE DESTROYED';
+  document.getElementById('overlaySubtitle').textContent='The drones broke through';
+  document.getElementById('statRow').style.display='flex';
+  document.getElementById('startBtn').textContent='RELAUNCH DEFENSE';
+  document.getElementById('overlay').style.display='flex';
+  document.getElementById('livePulse').style.display='none';
+}
+
+initStars(); gameLoop();
+</script>
+</body>
+</html>
